@@ -35,6 +35,9 @@
   <label>Custom Background Image<input type="file" id="bgUpload" accept="image/*"></label>
   <label><input type="checkbox" id="bgHasBoxes"> Background image mein boxes pehle se bane hain</label>
   <label>Question (Urdu / English / Hindi)<textarea id="questionText" dir="auto">Pakistan ka sab se bada darya kaun sa hai?</textarea></label>
+  <label><input type="checkbox" id="readOn" checked> Question awaz mein parhein</label>
+  <label>Voice Type<select id="gender"><option value="female">Female</option><option value="male">Male</option></select></label>
+  <label>Apni voice (optional). Khali ho to auto read hoga<input type="file" id="voiceUpload" accept="audio/*"></label>
   <div id="mcqSection">
     <label>Options likhein aur sahi jawab select karein</label>
     <div class="row">A <input type="text" class="opt" dir="auto" value="Darya-e-Ravi"><input type="radio" name="correctOpt" value="0"></div>
@@ -54,8 +57,9 @@
   </details>
   <button type="button" id="previewBtn">▶ Preview Animation</button>
   <button type="button" id="exportBtn">⬇ Export Video</button>
+  <div class="status" id="statusMsg" aria-live="polite">⚠️ Script nahi chali. Is file ko Chrome ya Edge mein kholein.</div>
 </div>
-<div class="card"><canvas id="quizCanvas" width="1440" height="2560"></canvas><div class="status" id="statusMsg" aria-live="polite">Ready!</div></div>
+<div class="card"><canvas id="quizCanvas" width="1440" height="2560"></canvas></div>
 </div>
 </div>
 <script>
@@ -80,7 +84,7 @@ function box(x, y, w, h, r, fill, stroke, lw) {
 function circle(x, y, r, fill, stroke, lw) { box(x - r, y - r, r * 2, r * 2, r, fill, stroke, lw); }
 
 // Text ko wrap karta hai aur font chhota karta hai jab tak box mein fit na ho
-function text(str, x, y, maxW, maxH, size, color, align = 'center') {
+function text(str, x, y, maxW, maxH, size, color, align = 'center', read = null) {
   ctx.save();
   const rtl = RTL.test(str);
   ctx.direction = rtl ? 'rtl' : 'ltr';
@@ -105,7 +109,28 @@ function text(str, x, y, maxW, maxH, size, color, align = 'center') {
   ctx.textBaseline = 'middle';
   ctx.fillStyle = color;
   ctx.shadowColor = 'rgba(0,0,0,.85)'; ctx.shadowBlur = size / 4;
-  lines.forEach((l, i) => ctx.fillText(l, x, y + (i - (lines.length - 1) / 2) * lh, maxW));
+  const COLORS = ['#38bdf8', '#f472b6', '#a3e635', '#fb923c', '#c084fc', '#2dd4bf'];
+  const at = read === null ? 0 : read * lines.join(' ').length;
+  let pos = 0, n = 0;
+  lines.forEach((l, i) => {
+    const ly = y + (i - (lines.length - 1) / 2) * lh;
+    if (read === null) return ctx.fillText(l, x, ly, maxW);
+    const w = ctx.measureText(l).width;
+    ctx.textAlign = rtl ? 'right' : 'left';
+    let before = '';
+    for (const word of l.split(' ')) {
+      const off = ctx.measureText(before).width, ww = ctx.measureText(word).width;
+      const wx = rtl ? x + w / 2 - off : x - w / 2 + off;
+      const now = at >= pos && at < pos + word.length + 1;
+      if (now) {
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect((rtl ? wx - ww : wx) - 8, ly - lh * .44, ww + 16, lh * .88);
+      }
+      ctx.fillStyle = now ? '#111827' : at >= pos ? COLORS[n % COLORS.length] : color;
+      ctx.fillText(word, wx, ly);
+      pos += word.length + 1; n++; before += word + ' ';
+    }
+  });
   ctx.restore();
 }
 
@@ -121,7 +146,7 @@ function tick(x, y, r) {
   ctx.restore();
 }
 
-function render({ time, show, count }) {
+function render({ time, show, count, read = null }) {
   const W = canvas.width, H = canvas.height, s = W / 1440;
   const fs = $('fontScale').value / 100 * s;
   const headY = $('posHeaderY').value / 100 * H, qY = $('posQBoxY').value / 100 * H;
@@ -145,7 +170,11 @@ function render({ time, show, count }) {
     box(W * .09, qY, W * .82, H * .22, 35 * s, 'rgba(255,255,255,.06)', '#38bdf8', 5 * s);
   }
   if (head) text(head, W * .5, headY, W * .52, 100 * s, 46 * fs, '#fff');
-  text($('questionText').value, W * .5, qY + H * .11, W * .74, H * .2, 58 * fs, '#fff');
+  if (read !== null) {
+    const hue = performance.now() / 8 % 360;
+    box(W * .09, qY, W * .82, H * .22, 35 * s, `hsla(${hue},85%,45%,.25)`, `hsl(${(hue + 60) % 360},95%,65%)`, 10 * s);
+  }
+  text($('questionText').value, W * .5, qY + H * .11, W * .74, H * .2, 58 * fs, '#fff', 'center', read);
 
   circle(W * .865, headY, 56 * s, show ? '#14532d' : '#0f172a', show ? '#22c55e' : '#fbbf24', 6 * s);
   text(show ? '✓' : String(time), W * .865, headY, 100 * s, 100 * s, 50 * s, '#fff');
@@ -183,31 +212,88 @@ function drawStatic() {
   render({ time: +$('timerSec').value, show: true, count: 4 });
 }
 
+const speech = window.speechSynthesis;
+const GENDER = {
+  female: /uzma|gul\b|swara|neerja|aria|jenny|zira|samantha|heera|kalpana|lekha|\bfemale/i,
+  male: /asad|salman|madhur|prabhat|\bguy\b|david|mark|ravi|hemant|daniel|rishi|\bmale\b/i
+};
+function pickVoice(q) {
+  if (!speech) return null;
+  const all = speech.getVoices();
+  const lang = RTL.test(q) ? 'ur' : /[\u0900-\u097F]/.test(q) ? 'hi' : 'en';
+  const list = all.filter(v => v.lang.toLowerCase().startsWith(lang));
+  const want = GENDER[$('gender').value];
+  const score = v => (want.test(v.name) ? 4 : 0) + (/natural|online|google/i.test(v.name) ? 1 : 0);
+  return list.sort((a, b) => score(b) - score(a))[0] || null;
+}
 async function startAudio() {
-  const file = $('audioUpload').files[0];
-  if (!file) return null;
+  const music = $('audioUpload').files[0], voice = $('readOn').checked && $('voiceUpload').files[0];
+  if (!music && !voice) return {};
   const ac = new AudioContext();
   audio = { ac };
   await ac.resume();
-  const src = ac.createBufferSource(), dest = ac.createMediaStreamDestination();
-  src.buffer = await ac.decodeAudioData(await file.arrayBuffer());
-  src.loop = true;
-  src.connect(dest); src.connect(ac.destination); src.start();
-  return dest.stream.getAudioTracks()[0];
+  const dest = ac.createMediaStreamDestination();
+  const make = async (file, volume) => {
+    const src = ac.createBufferSource(), gain = ac.createGain();
+    src.buffer = await ac.decodeAudioData(await file.arrayBuffer());
+    gain.gain.value = volume;
+    src.connect(gain); gain.connect(dest); gain.connect(ac.destination);
+    return src;
+  };
+  const v = voice ? await make(voice, 1) : null;
+  if (music) { const m = await make(music, voice ? .2 : 1); m.loop = true; m.start(); }
+  return { track: dest.stream.getAudioTracks()[0], voice: v };
 }
-function stopAudio() { if (audio) audio.ac.close(); audio = null; }
+let utterance = null, heard = false;
+function stopAudio() { if (speech) speech.cancel(); if (audio) audio.ac.close(); audio = null; }
 
-function animate() {
-  const t = +$('timerSec').value, intro = 1.2, total = intro + t + 2.5, start = performance.now();
+function animate(voice, speak) {
+  const t = +$('timerSec').value, intro = 1.2, q = $('questionText').value.trim().replace(/\s+/g, ' ');
+  const reading = $('readOn').checked, guess = q.length * .085 + .5;
+  const live = reading && !voice && speak && !!speech;
+  const chosen = live ? pickVoice(q) : null;
+  let length = !reading ? 0 : voice ? voice.buffer.duration : guess;
+  let started = false, spoken = null, ended = null;
+  heard = false;
+  const start = performance.now();
+  const begin = () => {
+    started = true;
+    if (voice) voice.start();
+    if (!live) return;
+    length = Infinity;
+    const u = new SpeechSynthesisUtterance(q);
+    // Voice list khali ho (aksar mobile par) tab bhi zaban de kar bolwayein
+    if (chosen) u.voice = chosen;
+    u.lang = chosen ? chosen.lang : RTL.test(q) ? 'ur-PK' : /[\u0900-\u097F]/.test(q) ? 'hi-IN' : 'en-IN';
+    u.rate = .92;
+    u.onstart = () => { heard = true; };
+    utterance = u;
+    // Matching voice na mile to pitch se male/female andaz
+    const male = $('gender').value === 'male';
+    u.pitch = chosen && GENDER[$('gender').value].test(chosen.name) ? 1 : male ? .7 : 1.15;
+    u.onboundary = e => { spoken = e.charIndex / q.length; };
+    u.onend = () => { ended = (performance.now() - start) / 1000; };
+    u.onerror = () => { ended = intro + guess; };
+    speech.speak(u);
+  };
   return new Promise(done => {
     const step = now => {
       const e = Math.max(0, (now - start) / 1000);
+      if (reading && !started && e >= intro) begin();
+      if (length === Infinity) {
+        if (ended !== null) length = Math.max(0, ended - intro);
+        else if (e > intro + guess * 3) length = e - intro;
+      }
+      const after = e - intro - length;
+      const isReading = reading && e >= intro && after < 0;
       render({
-        time: Math.max(0, Math.min(t, Math.ceil(t - (e - intro)))),
-        show: e >= intro + t,
-        count: Math.min(4, Math.floor(e / intro * 4) + 1)
+        time: Math.max(0, Math.min(t, Math.ceil(t - after))),
+        show: after >= t,
+        count: Math.min(4, Math.floor(e / intro * 4) + 1),
+        read: isReading ? Math.min(.999, spoken ?? (e - intro) / (live ? guess : length)) : null
       });
-      if (e < total) frame = requestAnimationFrame(step); else done();
+      if (live && !heard && e > intro + 3) $('statusMsg').textContent = '⚠️ Voice start nahi hui. Phone ki Text-to-speech settings check karein.';
+      if (after < t + 2.5) frame = requestAnimationFrame(step); else done();
     };
     frame = requestAnimationFrame(step);
   });
@@ -223,14 +309,24 @@ async function run(record) {
   let hidden = false;
   const watch = () => { if (document.hidden) hidden = true; };
   document.addEventListener('visibilitychange', watch);
+  let screen = null, sys = null;
   try {
+    const auto = $('readOn').checked && !$('voiceUpload').files[0];
     if (record && (!window.MediaRecorder || !canvas.captureStream)) throw new Error('Ye browser video export support nahi karta. Chrome use karein.');
-    const track = await startAudio();
+    if (record && auto && navigator.mediaDevices?.getDisplayMedia) {
+      status.textContent = 'Entire Screen chunein aur "Share system audio" ON karein.';
+      screen = await navigator.mediaDevices.getDisplayMedia({ video: true, systemAudio: 'include', audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      sys = screen.getAudioTracks()[0];
+      if (!sys) throw new Error('System audio share nahi hui. Dobara Export karein aur "Share system audio" ON karein.');
+    }
+    const { track, voice } = await startAudio();
+    const noSpeech = auto && !speech;
     status.textContent = record ? 'Recording... is tab ko khula rakhein.' : 'Preview chal raha hai...';
-    if (!record) await animate();
+    if (!record) await animate(voice, true);
     else {
       const stream = canvas.captureStream(30);
-      if (track) stream.addTrack(track);
+      // System audio mein music bhi shamil hoti hai
+      if (sys || track) stream.addTrack(sys || track);
       const type = ['video/mp4;codecs=avc1.640033,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'].find(m => MediaRecorder.isTypeSupported(m));
       const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 16e6 });
       const chunks = [];
@@ -238,7 +334,7 @@ async function run(record) {
       const stopped = new Promise((res, rej) => { rec.onstop = res; rec.onerror = () => rej(new Error('Recording fail ho gayi. Full HD try karein.')); });
       render({ time: +$('timerSec').value, show: false, count: 1 });
       rec.start();
-      await Promise.race([animate(), stopped]);
+      await Promise.race([animate(voice, !!sys), stopped]);
       await new Promise(r => setTimeout(r, 200));
       if (rec.state !== 'inactive') rec.stop();
       await stopped;
@@ -250,12 +346,13 @@ async function run(record) {
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     }
-    status.textContent = record ? '✅ Video download ho gayi.' : 'Ready!';
+    status.textContent = noSpeech ? '⚠️ Is app/browser mein auto voice nahi hai. File Chrome ya Edge mein kholein.' : !record ? (auto && !heard ? '⚠️ Voice nahi chali. Chrome/Edge aur TTS settings check karein.' : 'Ready!') : auto && !sys ? '✅ Video bani, lekin is device par auto voice record nahi ho sakti. Voice file upload karein.' : '✅ Video download ho gayi.';
   } catch (err) {
     status.textContent = '❌ ' + (err.message || 'Audio file load nahi hui.');
   } finally {
     cancelAnimationFrame(frame);
     stopAudio();
+    if (screen) screen.getTracks().forEach(x => x.stop());
     document.removeEventListener('visibilitychange', watch);
     controls.forEach(c => c.disabled = false);
     busy = false;
@@ -284,8 +381,3 @@ $('bgUpload').onchange = e => {
 };
 root.addEventListener('input', e => { if (e.target.type !== 'file') drawStatic(); });
 root.addEventListener('change', e => { if (e.target.type !== 'file') drawStatic(); });
-drawStatic();
-})();
-</script>
-</body>
-</html>
