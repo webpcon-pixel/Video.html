@@ -340,7 +340,7 @@ async function run(record) {
       // System audio mein music bhi shamil hoti hai
       if (sys || track) stream.addTrack(sys || track);
       const type = ['video/mp4;codecs=avc1.640033,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'].find(m => MediaRecorder.isTypeSupported(m));
-      const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 16e6 });
+      const rec = new MediaRecorder(stream, Object.assign({ videoBitsPerSecond: canvas.width > 1080 ? 16e6 : 10e6 }, type ? { mimeType: type } : {}));
       const chunks = [];
       rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
       const stopped = new Promise((res, rej) => { rec.onstop = res; rec.onerror = () => rej(new Error('Recording fail ho gayi. Full HD try karein.')); });
@@ -353,7 +353,5 @@ async function run(record) {
       stream.getTracks().forEach(x => x.stop());
       if (hidden) throw new Error('Tab hide hui, video kharab ho sakti hai. Dobara export karein.');
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob(chunks, { type }));
-      a.download = 'quiz-video.' + (type.includes('mp4') ? 'mp4' : 'webm');
-      document.body.appendChild(a); a.click(); a.remove();
-      se
+      a.href = URL.createObjectURL(new Blob(chunks, { type: rec.mimeType }));
+      a.download = 'quiz-video.' + (rec.mimeType.includes('mp4') ? 'm
