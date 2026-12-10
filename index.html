@@ -63,6 +63,11 @@
 </div>
 </div>
 <script>
+// Asal error screen par dikhane ke liye
+window.onerror = function (msg, src, line) { document.getElementById('statusMsg').textContent = '❌ Error: ' + msg + ' (line ' + line + ')'; };
+document.getElementById('statusMsg').textContent = '⏳ Load ho raha hai...';
+</script>
+<script>
 (() => {
 const $ = id => document.getElementById(id);
 const root = $('qmRoot'), canvas = $('quizCanvas'), ctx = canvas.getContext('2d');
@@ -290,7 +295,7 @@ function animate(voice, speak) {
         time: Math.max(0, Math.min(t, Math.ceil(t - after))),
         show: after >= t,
         count: Math.min(4, Math.floor(e / intro * 4) + 1),
-        read: isReading ? Math.min(.999, spoken ?? (e - intro) / (live ? guess : length)) : null
+        read: isReading ? Math.min(.999, spoken !== null ? spoken : (e - intro) / (live ? guess : length)) : null
       });
       if (live && !heard && e > intro + 3) $('statusMsg').textContent = '⚠️ Voice start nahi hui. Phone ki Text-to-speech settings check karein.';
       if (after < t + 2.5) frame = requestAnimationFrame(step); else done();
@@ -313,7 +318,7 @@ async function run(record) {
   try {
     const auto = $('readOn').checked && !$('voiceUpload').files[0];
     if (record && (!window.MediaRecorder || !canvas.captureStream)) throw new Error('Ye browser video export support nahi karta. Chrome use karein.');
-    if (record && auto && navigator.mediaDevices?.getDisplayMedia) {
+    if (record && auto && navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) {
       status.textContent = 'Entire Screen chunein aur "Share system audio" ON karein.';
       screen = await navigator.mediaDevices.getDisplayMedia({ video: true, systemAudio: 'include', audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
       sys = screen.getAudioTracks()[0];
@@ -375,9 +380,4 @@ $('bgUpload').onchange = e => {
   const file = e.target.files[0];
   if (!file) { bg = null; return drawStatic(); }
   const img = new Image(), url = URL.createObjectURL(file);
-  img.onload = () => { bg = img; URL.revokeObjectURL(url); drawStatic(); };
-  img.onerror = () => { URL.revokeObjectURL(url); $('statusMsg').textContent = '❌ Image load nahi hui.'; };
-  img.src = url;
-};
-root.addEventListener('input', e => { if (e.target.type !== 'file') drawStatic(); });
-root.addEventListener('change', e => { if (e.target.type !== 'file') drawStatic(); });
+  img.onload = () => { bg = img; URL.revokeObjectURL(ur
