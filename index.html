@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>2K Quiz &amp; Q&amp;A Video Studio</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@700&family=Montserrat:wght@700&family=Oswald:wght@700&family=Playfair+Display:wght@700&family=Baloo+2:wght@700&family=Noto+Nastaliq+Urdu:wght@700&display=swap">
+<link rel="stylesheet" media="print" onload="this.media='all';var r=document.getElementById('qmRoot');if(r)r.dispatchEvent(new Event('input'))" href="https://fonts.googleapis.com/css2?family=Poppins:wght@700&family=Montserrat:wght@700&family=Oswald:wght@700&family=Playfair+Display:wght@700&family=Baloo+2:wght@700&family=Noto+Nastaliq+Urdu:wght@700&display=swap">
 </head>
 <body style="margin:0;background:#05070d">
 <div id="qmRoot">
@@ -353,5 +353,4 @@ async function run(record) {
       stream.getTracks().forEach(x => x.stop());
       if (hidden) throw new Error('Tab hide hui, video kharab ho sakti hai. Dobara export karein.');
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob(chunks, { type: rec.mimeType }));
-      a.download = 'quiz-video.' + (rec.mimeType.includes('mp4') ? 'm
+      a.href = URL.createO
